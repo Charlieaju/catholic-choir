@@ -72,9 +72,10 @@
           <div class="flex flex-wrap items-center gap-1.5" id="attPartFilterBar">
             <!-- Part filter buttons -->
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <input type="text" id="attSearchInput" placeholder="단원 이름 검색..." class="px-3 py-1.5 rounded-xl border border-stone-300 text-xs sm:text-sm focus:outline-none focus:border-[#1E3A5F]" />
-            <button type="button" id="markPartAllPresentBtn" class="px-3 py-1.5 rounded-xl bg-[#1E3A5F] hover:bg-[#162C49] text-white text-xs font-semibold transition whitespace-nowrap">현재 목록 전원 출석</button>
+            <button type="button" id="markPartAllPresentBtn" class="px-3 py-1.5 rounded-xl bg-[#1E3A5F] hover:bg-[#162C49] text-white text-xs font-semibold transition whitespace-nowrap">✓ 전원 출석</button>
+            <button type="button" id="clearPartPresentBtn" class="px-3 py-1.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-600 text-xs font-semibold transition whitespace-nowrap">전체 해제</button>
           </div>
         </div>
 
@@ -409,20 +410,26 @@
       const presentAll = state.members.filter(m => m.attendanceHistory && m.attendanceHistory[d]).length;
 
       const summaryCards = [
-        `<button type="button" data-att-part="ALL" class="att-summary-card text-left p-3 rounded-xl border transition ${state.attPartFilter === 'ALL' ? 'bg-[#1E3A5F] text-white border-[#1E3A5F]' : 'bg-white border-stone-200 hover:border-[#1E3A5F]/40'}">
-          <div class="text-xs ${state.attPartFilter === 'ALL' ? 'text-blue-100' : 'text-stone-500'}">전체 출석</div>
-          <div class="text-lg font-bold">${presentAll} / ${totalAll}명</div>
-        </button>`
+        `<div class="p-3 rounded-xl border transition flex flex-col justify-between gap-2 ${state.attPartFilter === 'ALL' ? 'bg-[#1E3A5F] text-white border-[#1E3A5F]' : 'bg-white border-stone-200 hover:border-[#1E3A5F]/40'}">
+          <button type="button" data-att-part="ALL" class="att-summary-card text-left w-full">
+            <div class="text-xs ${state.attPartFilter === 'ALL' ? 'text-blue-100' : 'text-stone-500'}">전체 출석</div>
+            <div class="text-lg font-bold">${presentAll} / ${totalAll}명</div>
+          </button>
+          <button type="button" data-quick-all-part="ALL" class="quick-part-all-btn w-full py-1 rounded-lg text-xs font-semibold transition ${state.attPartFilter === 'ALL' ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-[#F4F7FB] hover:bg-[#E2EBF5] text-[#1E3A5F]'}">전체 전원 출석</button>
+        </div>`
       ];
       PARTS.forEach(p => {
         const partMembers = state.members.filter(m => m.part === p.code);
         const partPresent = partMembers.filter(m => m.attendanceHistory && m.attendanceHistory[d]).length;
         const active = state.attPartFilter === p.code;
         summaryCards.push(`
-          <button type="button" data-att-part="${p.code}" class="att-summary-card text-left p-3 rounded-xl border transition ${active ? 'bg-[#1E3A5F] text-white border-[#1E3A5F]' : 'bg-white border-stone-200 hover:border-[#1E3A5F]/40'}">
-            <div class="text-xs ${active ? 'text-blue-100' : 'text-stone-500'}">${p.label} (${p.short})</div>
-            <div class="text-lg font-bold">${partPresent} / ${partMembers.length}명</div>
-          </button>
+          <div class="p-3 rounded-xl border transition flex flex-col justify-between gap-2 ${active ? 'bg-[#1E3A5F] text-white border-[#1E3A5F]' : 'bg-white border-stone-200 hover:border-[#1E3A5F]/40'}">
+            <button type="button" data-att-part="${p.code}" class="att-summary-card text-left w-full">
+              <div class="text-xs ${active ? 'text-blue-100' : 'text-stone-500'}">${p.label} (${p.short})</div>
+              <div class="text-lg font-bold">${partPresent} / ${partMembers.length}명</div>
+            </button>
+            <button type="button" data-quick-all-part="${p.code}" class="quick-part-all-btn w-full py-1 rounded-lg text-xs font-semibold transition ${active ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-[#F4F7FB] hover:bg-[#E2EBF5] text-[#1E3A5F]'}">${p.label} 전원 출석</button>
+          </div>
         `);
       });
       document.getElementById('partSummaryGrid').innerHTML = summaryCards.join('');
@@ -854,6 +861,20 @@
 
     // Tab 1: Attendance events
     document.getElementById('partSummaryGrid').addEventListener('click', e => {
+      const quickBtn = e.target.closest('.quick-part-all-btn');
+      if (quickBtn) {
+        const partCode = quickBtn.dataset.quickAllPart;
+        const targets = state.members.filter(m => partCode === 'ALL' || m.part === partCode);
+        targets.forEach(m => {
+          m.attendanceHistory = m.attendanceHistory || {};
+          m.attendanceHistory[state.sessionDate] = formatNowTimestamp(state.sessionDate);
+        });
+        state.attPartFilter = partCode;
+        saveState(); renderHeader(); renderAttendanceTab();
+        const label = partCode === 'ALL' ? '전체' : getPartLabel(partCode);
+        showToast(`${label} 전원(${targets.length}명) 출석 선택 완료. 불참자만 클릭해 해제하세요.`);
+        return;
+      }
       const btn = e.target.closest('.att-summary-card');
       if (!btn) return;
       state.attPartFilter = btn.dataset.attPart;
@@ -890,7 +911,19 @@
         m.attendanceHistory[state.sessionDate] = formatNowTimestamp(state.sessionDate);
       });
       saveState(); renderHeader(); renderAttendanceTab();
-      showToast(`${targets.length}명을 출석 처리했습니다.`);
+      showToast(`${targets.length}명 전원 출석 선택 완료. 불참자만 클릭해 해제하세요.`);
+    });
+    document.getElementById('clearPartPresentBtn').addEventListener('click', () => {
+      const q = (state.attSearch || '').trim().toLowerCase();
+      const targets = state.members.filter(m =>
+        (state.attPartFilter === 'ALL' || m.part === state.attPartFilter) &&
+        (!q || m.name.toLowerCase().includes(q))
+      );
+      targets.forEach(m => {
+        if (m.attendanceHistory) delete m.attendanceHistory[state.sessionDate];
+      });
+      saveState(); renderHeader(); renderAttendanceTab();
+      showToast(`${targets.length}명의 오늘 출석 체크를 해제했습니다.`);
     });
 
     // Tab 2: Score Distribution events
